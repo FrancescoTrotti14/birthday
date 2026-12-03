@@ -55,6 +55,22 @@
   .btn:hover:not(:disabled) { transform: translateY(-2px) scale(1.03); }
   .btn:disabled { opacity: .5; cursor: default; }
 
+  /* ---------- GRATTA E VINCI ---------- */
+  .scratch {
+    position: relative; width: min(88vw, 360px); aspect-ratio: 3 / 2; border-radius: 22px; overflow: hidden;
+    border: 4px solid var(--gold); box-shadow: 0 20px 60px rgba(0,0,0,.7), 0 0 40px rgba(245,197,66,.25);
+    margin-bottom: 18px; user-select: none; -webkit-user-select: none;
+  }
+  .scratch-prize {
+    position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+    background: radial-gradient(circle, #fff6d6, #f5c542); color: #2a085c; padding: 16px;
+  }
+  .scratch-prize .em { font-size: 3.2rem; }
+  .scratch-prize b { font-size: 1.35rem; line-height: 1.2; }
+  #scratchCanvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; transition: opacity .6s; }
+  #scratchCanvas.done { opacity: 0; pointer-events: none; }
+  .stage-in { animation: fade .6s ease; }
+
   /* ---------- BIGLIETTO ---------- */
   .overlay {
     position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: 20px;
@@ -104,6 +120,20 @@
 <body>
 <canvas id="confetti"></canvas>
 
+<section id="stage1" class="stage-in">
+  <h1>Gratta e Vinci</h1>
+  <p class="sub" id="sub1">Gratta la carta col dito per scoprire cosa hai vinto! 🪙</p>
+  <div class="scratch">
+    <div class="scratch-prize">
+      <span class="em">🎡</span>
+      <b>Hai vinto un giro alla<br>Ruota della Fortuna!</b>
+    </div>
+    <canvas id="scratchCanvas"></canvas>
+  </div>
+  <button class="btn hidden" id="toWheelBtn">Vai alla ruota! 🎡</button>
+</section>
+
+<section id="stage2" class="hidden">
 <h1>La Ruota della Fortuna</h1>
 <p class="sub" id="sub">Gira la ruota e scopri il tuo regalo! 🎁</p>
 
@@ -114,6 +144,7 @@
 </div>
 
 <button class="btn" id="spinBtn">Gira! 🎡</button>
+</section>
 
 <div class="overlay hidden" id="overlay">
   <div class="reveal">
@@ -121,36 +152,22 @@
     <div class="ticket">
       <div class="ticket-main">
         <div class="ticket-head"><span>⚪⚫ BIGLIETTO</span><span>INGRESSO</span></div>
-        <div class="ticket-match" id="tMatch"></div>
+        <div class="ticket-match">Juventus<small>Allianz Stadium · Torino</small></div>
         <div class="ticket-grid">
-          <div><span>Data</span><b id="tDate"></b></div>
-          <div><span>Intestato a</span><b id="tName"></b></div>
-          <div><span>Settore</span><b id="tSector"></b></div>
-          <div><span>Posto</span><b id="tSeat"></b></div>
+          <div><span>Partita</span><b>A tua scelta ⚽</b></div>
+          <div><span>Data</span><b>Decidi tu 📅</b></div>
         </div>
       </div>
       <div class="ticket-stub"><span class="big">🎟️</span><span class="vert">ADMIT ONE</span></div>
       <div class="shine"></div>
     </div>
-    <p id="tMsg"></p>
+    <p>Hai vinto un biglietto per una partita della Juve!<br>Scegli tu quella che preferisci. Buon divertimento allo stadio! ⚪⚫</p>
     <button class="btn" id="closeBtn">Forza Juve! ⚪⚫</button>
   </div>
 </div>
 
 <script>
 (() => {
-  /* ===== MODIFICA QUI I DATI DEL BIGLIETTO ===== */
-  const TICKET = {
-    match:  'Juventus vs ???',
-    where:  'Allianz Stadium · Torino',
-    date:   'A sorpresa 🤫',
-    name:   'Elisa',
-    sector: 'Tribuna',
-    seat:   'Accanto a me 😉',
-    msg:    'Si va allo stadio insieme! Preparati a cantare a squarciagola 🎶',
-  };
-  /* ============================================= */
-
   const $ = (id) => document.getElementById(id);
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -159,10 +176,10 @@
     { label: 'Sorpresa',       icon: '❓',  bg: '#f5c542', fg: '#111' },
     { label: 'Ritenta',        icon: '🔁',  bg: '#5b1380', fg: '#fff' },
     { label: 'Una pizza',      icon: '🍕',  bg: '#f4f4f4', fg: '#111' },
-    { label: 'Un bacio',       icon: '😘',  bg: '#5b1380', fg: '#fff' },
+    { label: 'Dei fiori',      icon: '💐',  bg: '#5b1380', fg: '#fff' },
     { label: 'Ritenta',        icon: '🔁',  bg: '#f4f4f4', fg: '#111' },
     { label: 'Un caffè',       icon: '☕',  bg: '#5b1380', fg: '#fff' },
-    { label: 'Un abbraccio',   icon: '🤗',  bg: '#f4f4f4', fg: '#111' },
+    { label: 'Abbraccio',      icon: '🤗',  bg: '#f4f4f4', fg: '#111' },
     { label: 'Calzini',        icon: '🧦',  bg: '#5b1380', fg: '#fff' },
   ];
   const N = SEGMENTS.length, SEG = 360 / N;
@@ -194,8 +211,64 @@
       w.restore();
     });
   }
-  drawWheel();
   addEventListener('resize', drawWheel);
+
+  /* ---------- GRATTA E VINCI ---------- */
+  const sc = $('scratchCanvas'), sx = sc.getContext('2d');
+  let scratched = false, scratching = false, lastPt = null, moves = 0;
+  function paintCover() {
+    const r = sc.getBoundingClientRect(), dpr = Math.min(devicePixelRatio || 1, 2);
+    sc.width = r.width * dpr; sc.height = r.height * dpr;
+    sx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const gr = sx.createLinearGradient(0, 0, r.width, r.height);
+    gr.addColorStop(0, '#b8b8c0'); gr.addColorStop(.5, '#e8e8ee'); gr.addColorStop(1, '#a0a0aa');
+    sx.globalCompositeOperation = 'source-over';
+    sx.fillStyle = gr; sx.fillRect(0, 0, r.width, r.height);
+    sx.fillStyle = 'rgba(0,0,0,.08)';
+    for (let i = 0; i < 400; i++) sx.fillRect(Math.random() * r.width, Math.random() * r.height, 2, 2);
+    sx.fillStyle = '#555'; sx.textAlign = 'center'; sx.textBaseline = 'middle';
+    sx.font = `800 ${Math.round(r.width * 0.075)}px Outfit, sans-serif`;
+    sx.fillText('GRATTA QUI! 🪙', r.width / 2, r.height / 2);
+  }
+  paintCover();
+  document.fonts && document.fonts.ready.then(() => { if (!moves) paintCover(); });
+
+  function pt(e) { const r = sc.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+  function scratchTo(p) {
+    sx.globalCompositeOperation = 'destination-out';
+    sx.lineCap = 'round'; sx.lineJoin = 'round'; sx.lineWidth = sc.clientWidth * 0.12;
+    sx.beginPath(); sx.moveTo((lastPt || p).x, (lastPt || p).y); sx.lineTo(p.x + .1, p.y); sx.stroke();
+    lastPt = p;
+    if (++moves % 8 === 0) checkScratched();
+  }
+  function checkScratched() {
+    const d = sx.getImageData(0, 0, sc.width, sc.height).data;
+    let clear = 0, total = 0;
+    for (let i = 3; i < d.length; i += 4 * 32) { total++; if (d[i] < 50) clear++; }
+    if (clear / total > 0.45) revealScratch();
+  }
+  function revealScratch() {
+    if (scratched) return;
+    scratched = true;
+    sc.classList.add('done');
+    ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+    ac.resume(); fanfare();
+    $('sub1').textContent = 'Che fortuna! 🍀';
+    $('toWheelBtn').classList.remove('hidden');
+    const r = sc.getBoundingClientRect();
+    confetti(r.left + r.width / 2, r.top + r.height / 2, 120);
+  }
+  sc.addEventListener('pointerdown', (e) => { if (scratched) return; scratching = true; lastPt = null; sc.setPointerCapture(e.pointerId); scratchTo(pt(e)); });
+  sc.addEventListener('pointermove', (e) => { if (scratching && !scratched) scratchTo(pt(e)); });
+  ['pointerup', 'pointercancel'].forEach(t => sc.addEventListener(t, () => { scratching = false; lastPt = null; if (!scratched) checkScratched(); }));
+
+  $('toWheelBtn').addEventListener('click', () => {
+    $('stage1').classList.add('hidden');
+    $('stage2').classList.remove('hidden');
+    $('stage2').classList.add('stage-in');
+    drawWheel();
+    scrollTo(0, 0);
+  });
   document.fonts && document.fonts.ready.then(drawWheel);
 
   /* ---------- AUDIO ---------- */
@@ -268,12 +341,6 @@
     }
     fanfare();
     $('sub').textContent = 'JACKPOT! 🎉';
-    $('tMatch').innerHTML = `${TICKET.match}<small>${TICKET.where}</small>`;
-    $('tDate').textContent = TICKET.date;
-    $('tName').textContent = TICKET.name;
-    $('tSector').textContent = TICKET.sector;
-    $('tSeat').textContent = TICKET.seat;
-    $('tMsg').textContent = TICKET.msg;
     $('overlay').classList.remove('hidden');
     confetti();
     setTimeout(confetti, 700);
@@ -286,11 +353,11 @@
   let parts = [], running = false;
   const fit = () => { cc.width = innerWidth; cc.height = innerHeight; };
   fit(); addEventListener('resize', fit);
-  function confetti() {
+  function confetti(ox = innerWidth / 2, oy = innerHeight / 3, n = 220) {
     if (reduceMotion) return;
     const colors = ['#ffffff', '#111111', '#f5c542', '#ffe28a'];
-    for (let i = 0; i < 220; i++) parts.push({
-      x: innerWidth / 2, y: innerHeight / 3,
+    for (let i = 0; i < n; i++) parts.push({
+      x: ox, y: oy,
       vx: (Math.random() - .5) * 16, vy: Math.random() * -14 - 3,
       s: Math.random() * 7 + 4, r: Math.random() * 6, vr: (Math.random() - .5) * .3,
       c: colors[i % colors.length], life: 1,
